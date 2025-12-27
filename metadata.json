@@ -1,0 +1,7 @@
+{
+  "name": "LumiWood AI: Golden Silk Nanmu Design System",
+  "description": "An intelligent wood material matching and rendering system for high-end furniture design, leveraging light-angle analysis and generative AI.",
+  "requestFramePermissions": [
+    "camera"
+  ]
+}
