@@ -1,4 +1,3 @@
-
 import React, { useState, useEffect, useCallback } from 'react';
 import { Layers, Search, Cpu, Camera, ChevronRight, CheckCircle2, Sliders, Play, Info, Sparkles } from 'lucide-react';
 import { AppStage, WoodSample, WoodScores, Dimension, MatchingResult } from './types';
@@ -61,18 +60,35 @@ const App: React.FC = () => {
   const startRendering = async () => {
     if (!matchResult) return;
     setIsRendering(true);
-    setRenderStatus("Constructing semantic prompts...");
+    setRenderStatus("Constructing texture-mapping prompts...");
+    
+    // Get the texture URL for the best angle to use as input
+    const angleData = matchResult.wood.angles.find(a => a.angle === matchResult.bestAngle);
+    const textureUrl = angleData ? angleData.thumbnailUrl : matchResult.wood.angles[0].thumbnailUrl;
+
     const prompt = await generateRenderPrompt(matchResult.wood.name, matchResult.bestAngle, userInput || "Luxury Furniture");
     
-    setRenderStatus("Extracting depth maps and material features...");
+    setRenderStatus("Mapping wood texture to geometry...");
     await new Promise(r => setTimeout(r, 1500));
     
-    setRenderStatus("Synthesizing final image (Stable Diffusion)...");
-    const image = await generateFinalRender(prompt);
+    setRenderStatus("Synthesizing final image with texture input...");
+    // Pass the texture URL to the generation function
+    const image = await generateFinalRender(prompt, textureUrl);
     
     setFinalImage(image);
     setIsRendering(false);
     setStage("RENDERING");
+  };
+
+  // Helper for image fallback
+  const handleImageError = (e: React.SyntheticEvent<HTMLImageElement, Event>) => {
+    e.currentTarget.src = "https://placehold.co/600x400/1a1a1a/d4af37?text=Image+Not+Found";
+  };
+
+  // Helper to map -3 to 3 score to percentage 0 to 100 for display bars
+  const calculateBarPercentage = (val: number) => {
+     // Map -3 to 3 -> 0% to 100%
+     return Math.min(100, Math.max(0, ((val + 3) / 6) * 100));
   };
 
   return (
@@ -128,7 +144,8 @@ const App: React.FC = () => {
                 <div className="aspect-[16/9] bg-black rounded-xl overflow-hidden relative group">
                   <img 
                     src={currentAngleData.thumbnailUrl} 
-                    alt="Wood Preview" 
+                    alt="Wood Preview"
+                    onError={handleImageError} 
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent pointer-events-none" />
@@ -182,13 +199,14 @@ const App: React.FC = () => {
                       <dt className="text-xs text-gray-500">Species</dt>
                       <dd className="text-xs">{selectedWood.type}</dd>
                     </div>
+                    {/* Updated indicators to use 5-dimensional data */}
                     <div className="flex justify-between border-b border-white/5 pb-2">
-                      <dt className="text-xs text-gray-500">Grain Pattern</dt>
-                      <dd className="text-xs">Swirl/Silk</dd>
+                      <dt className="text-xs text-gray-500">{Dimension.DYNAMISM}</dt>
+                      <dd className="text-xs">{currentAngleData.scores[Dimension.DYNAMISM].toFixed(1)}</dd>
                     </div>
                     <div className="flex justify-between border-b border-white/5 pb-2">
-                      <dt className="text-xs text-gray-500">Chatoyancy Score</dt>
-                      <dd className="text-xs text-amber-500">9.4/10</dd>
+                      <dt className="text-xs text-gray-500">{Dimension.PREFERENCE}</dt>
+                      <dd className="text-xs text-amber-500">{currentAngleData.scores[Dimension.PREFERENCE].toFixed(1)}</dd>
                     </div>
                   </dl>
                 </div>
@@ -213,10 +231,11 @@ const App: React.FC = () => {
                      <div key={key} className="space-y-1">
                        <div className="flex justify-between text-[10px] uppercase font-bold tracking-tighter">
                          <span className="text-gray-400">{key}</span>
-                         <span className="text-amber-500">{val.toFixed(1)}</span>
+                         <span className="text-amber-500">{val.toFixed(2)}</span>
                        </div>
-                       <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
-                         <div className="h-full bg-amber-500" style={{ width: `${val * 10}%` }} />
+                       <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden flex items-center">
+                          {/* We center the bar if it was 0, but here we just map -3 to 0 and +3 to 100 for simplicity in progress bar view */}
+                         <div className="h-full bg-amber-500" style={{ width: `${calculateBarPercentage(val)}%` }} />
                        </div>
                      </div>
                    ))}
@@ -233,7 +252,12 @@ const App: React.FC = () => {
                       className={`w-full p-3 rounded-xl border flex items-center gap-3 transition-all ${selectedWood.id === wood.id ? 'bg-amber-600/20 border-amber-600/50' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
                     >
                       <div className="w-10 h-10 rounded-lg overflow-hidden flex-shrink-0">
-                        <img src={wood.angles[9].thumbnailUrl} alt={wood.name} className="w-full h-full object-cover" />
+                        <img 
+                          src={wood.angles[9].thumbnailUrl} 
+                          onError={handleImageError}
+                          alt={wood.name} 
+                          className="w-full h-full object-cover" 
+                        />
                       </div>
                       <div className="text-left overflow-hidden">
                         <p className={`text-xs font-bold truncate ${selectedWood.id === wood.id ? 'text-amber-400' : 'text-gray-300'}`}>{wood.name}</p>
@@ -256,15 +280,29 @@ const App: React.FC = () => {
             </div>
 
             <div className="glass-morphism rounded-3xl p-8 space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-4">
                 {FURNITURE_STYLES.map(style => (
                   <button
                     key={style.name}
                     onClick={() => setUserInput(style.name)}
-                    className="p-4 rounded-2xl bg-white/5 border border-white/10 hover:border-amber-500/50 text-left transition-all hover:bg-white/10"
+                    className="group relative aspect-[4/3] rounded-2xl overflow-hidden border border-white/10 hover:border-amber-500/50 text-left transition-all"
                   >
-                    <p className="font-bold text-amber-400 mb-1">{style.name}</p>
-                    <p className="text-xs text-gray-500 leading-relaxed">{style.description}</p>
+                    <img
+                      src={style.image}
+                      alt={style.name}
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-110"
+                      onError={(e) => e.currentTarget.src = "https://placehold.co/600x400/1a1a1a/d4af37?text=" + style.name}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
+                    <div className="absolute bottom-0 left-0 right-0 p-4">
+                      <p className="font-bold text-white mb-1 group-hover:text-amber-400 transition-colors">{style.name}</p>
+                      <p className="text-[10px] text-gray-300 line-clamp-2 opacity-80">{style.description}</p>
+                    </div>
+                    {userInput === style.name && (
+                      <div className="absolute top-3 right-3 bg-amber-500 rounded-full p-1">
+                        <CheckCircle2 className="w-4 h-4 text-white" />
+                      </div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -319,7 +357,8 @@ const App: React.FC = () => {
                         <div className="h-10 w-[1px] bg-white/10" />
                         <div className="text-center px-4">
                           <p className="text-[10px] text-gray-500 uppercase">Match Confidence</p>
-                          <p className="text-2xl font-bold text-white">{(100 - matchResult.distance * 10).toFixed(1)}%</p>
+                          {/* Normalized distance approx 0-6 range now, so we adjust confidence calc */}
+                          <p className="text-2xl font-bold text-white">{Math.max(0, 100 - matchResult.distance * 15).toFixed(1)}%</p>
                         </div>
                       </div>
                       
@@ -375,6 +414,7 @@ const App: React.FC = () => {
                     <img 
                       src={finalImage || "https://picsum.photos/1200/675"} 
                       alt="Final Render" 
+                      onError={handleImageError}
                       className="w-full aspect-[16/9] object-cover rounded-[1.5rem]" 
                     />
                     <div className="flex flex-col md:flex-row gap-6 p-4">
@@ -384,7 +424,7 @@ const App: React.FC = () => {
                           <span className="bg-white/5 border border-white/10 px-3 py-1 rounded-full text-[10px] text-gray-400">MATERIAL: {matchResult?.wood.name}</span>
                           <span className="bg-white/5 border border-white/10 px-3 py-1 rounded-full text-[10px] text-gray-400">LIGHTING: {matchResult?.bestAngle}° INCLINATION</span>
                           <span className="bg-white/5 border border-white/10 px-3 py-1 rounded-full text-[10px] text-gray-400">STYLE: {userInput || "New Chinese"}</span>
-                          <span className="bg-white/5 border border-white/10 px-3 py-1 rounded-full text-[10px] text-gray-400">RENDERER: SDXL + ControlNet</span>
+                          <span className="bg-white/5 border border-white/10 px-3 py-1 rounded-full text-[10px] text-gray-400">RENDERER: Nano Banana (Img2Img)</span>
                         </div>
                       </div>
                       <div className="flex gap-4">

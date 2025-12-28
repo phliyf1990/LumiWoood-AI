@@ -1,10 +1,10 @@
 
 export enum Dimension {
-  RICHNESS = "Richness",
-  GORGEOUSNESS = "Gorgeousness",
-  DYNAMISM = "Dynamism",
-  INTENSITY = "Intensity",
-  PREFERENCE = "Preference"
+  RICHNESS = "丰富_单一",
+  GORGEOUSNESS = "华丽_朴素",
+  DYNAMISM = "静态_动态",
+  INTENSITY = "柔和_强烈",
+  PREFERENCE = "喜欢_厌恶"
 }
 
 export interface WoodScores {

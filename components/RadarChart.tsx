@@ -1,4 +1,3 @@
-
 import React from 'react';
 import {
   Radar,
@@ -18,12 +17,16 @@ interface Props {
 }
 
 const RadarChart: React.FC<Props> = ({ data, compareData, title, size = 300 }) => {
+  // Map raw data (approx -3 to +3) to positive values (0 to 6) for charting purposes
+  // Actual values are displayed in text, this is just for the shape
+  const shiftVal = (val: number) => Math.max(0, val + 3);
+
   const chartData = [
-    { subject: 'Richness', A: data[Dimension.RICHNESS], B: compareData?.[Dimension.RICHNESS] || 0 },
-    { subject: 'Gorgeous', A: data[Dimension.GORGEOUSNESS], B: compareData?.[Dimension.GORGEOUSNESS] || 0 },
-    { subject: 'Dynamism', A: data[Dimension.DYNAMISM], B: compareData?.[Dimension.DYNAMISM] || 0 },
-    { subject: 'Intensity', A: data[Dimension.INTENSITY], B: compareData?.[Dimension.INTENSITY] || 0 },
-    { subject: 'Preference', A: data[Dimension.PREFERENCE], B: compareData?.[Dimension.PREFERENCE] || 0 },
+    { subject: Dimension.RICHNESS, A: shiftVal(data[Dimension.RICHNESS]), B: compareData ? shiftVal(compareData[Dimension.RICHNESS]) : 0 },
+    { subject: Dimension.GORGEOUSNESS, A: shiftVal(data[Dimension.GORGEOUSNESS]), B: compareData ? shiftVal(compareData[Dimension.GORGEOUSNESS]) : 0 },
+    { subject: Dimension.DYNAMISM, A: shiftVal(data[Dimension.DYNAMISM]), B: compareData ? shiftVal(compareData[Dimension.DYNAMISM]) : 0 },
+    { subject: Dimension.INTENSITY, A: shiftVal(data[Dimension.INTENSITY]), B: compareData ? shiftVal(compareData[Dimension.INTENSITY]) : 0 },
+    { subject: Dimension.PREFERENCE, A: shiftVal(data[Dimension.PREFERENCE]), B: compareData ? shiftVal(compareData[Dimension.PREFERENCE]) : 0 },
   ];
 
   return (
@@ -33,8 +36,12 @@ const RadarChart: React.FC<Props> = ({ data, compareData, title, size = 300 }) =
         <ResponsiveContainer>
           <RechartsRadarChart cx="50%" cy="50%" outerRadius="80%" data={chartData}>
             <PolarGrid stroke="#333" />
-            <PolarAngleAxis dataKey="subject" tick={{ fill: '#999', fontSize: 10 }} />
-            <PolarRadiusAxis angle={30} domain={[0, 10]} tick={false} axisLine={false} />
+            <PolarAngleAxis 
+              dataKey="subject" 
+              tick={{ fill: '#999', fontSize: 10 }} 
+            />
+            {/* Domain is now 0 to 6 to represent -3 to +3 */}
+            <PolarRadiusAxis angle={30} domain={[0, 6]} tick={false} axisLine={false} />
             <Radar
               name="Current"
               dataKey="A"
