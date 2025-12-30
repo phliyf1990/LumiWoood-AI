@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Layers, Search, Cpu, Camera, ChevronRight, CheckCircle2, Sliders, Play, Info, Sparkles } from 'lucide-react';
+import { Layers, Search, Cpu, Camera, ChevronRight, CheckCircle2, Sliders, Play, Info, Sparkles, Upload, X } from 'lucide-react';
 import { AppStage, WoodSample, WoodScores, Dimension, MatchingResult } from './types';
 import { WOOD_SAMPLES, FURNITURE_STYLES } from './constants';
 import RadarChart from './components/RadarChart';
@@ -9,9 +9,11 @@ const App: React.FC = () => {
   const [stage, setStage] = useState<AppStage>("PIPELINE");
   const [selectedWood, setSelectedWood] = useState<WoodSample>(WOOD_SAMPLES[0]);
   const [currentAngleIndex, setCurrentAngleIndex] = useState(9); // Default 90 degrees
+  const [customImage, setCustomImage] = useState<string | null>(null);
   
   // Matching Stage State
   const [userInput, setUserInput] = useState("");
+  const [furnitureReferenceImage, setFurnitureReferenceImage] = useState<string | null>(null);
   const [isMatching, setIsMatching] = useState(false);
   const [matchResult, setMatchResult] = useState<MatchingResult | null>(null);
 
@@ -25,7 +27,11 @@ const App: React.FC = () => {
   // Logic to find best match in database
   const performMatching = async (description: string) => {
     setIsMatching(true);
-    const targetVector = await predictStyleVector(description || "Modern New Chinese Chair");
+    
+    // Extract base64 data if image exists
+    const imageBase64 = furnitureReferenceImage ? furnitureReferenceImage.split(',')[1] : undefined;
+    
+    const targetVector = await predictStyleVector(description || "Modern New Chinese Chair", imageBase64);
     
     let bestMatch: MatchingResult | null = null;
     let minDistance = Infinity;
@@ -62,22 +68,53 @@ const App: React.FC = () => {
     setIsRendering(true);
     setRenderStatus("Constructing texture-mapping prompts...");
     
-    // Get the texture URL for the best angle to use as input
-    const angleData = matchResult.wood.angles.find(a => a.angle === matchResult.bestAngle);
-    const textureUrl = angleData ? angleData.thumbnailUrl : matchResult.wood.angles[0].thumbnailUrl;
+    // Determine the source for the wood texture
+    // If a custom image was uploaded in Stage 1, use it.
+    // Otherwise, use the matched wood sample's image at the best angle.
+    const textureSource = customImage 
+      ? customImage 
+      : (matchResult.wood.angles.find(a => a.angle === matchResult.bestAngle)?.thumbnailUrl || matchResult.wood.angles[0].thumbnailUrl);
 
-    const prompt = await generateRenderPrompt(matchResult.wood.name, matchResult.bestAngle, userInput || "Luxury Furniture");
+    const woodName = customImage ? "Custom Wood Sample" : matchResult.wood.name;
+    const prompt = await generateRenderPrompt(woodName, matchResult.bestAngle, userInput || "Luxury Furniture in a minimalist studio");
     
     setRenderStatus("Mapping wood texture to geometry...");
     await new Promise(r => setTimeout(r, 1500));
     
-    setRenderStatus("Synthesizing final image with texture input...");
-    // Pass the texture URL to the generation function
-    const image = await generateFinalRender(prompt, textureUrl);
+    if (furnitureReferenceImage) {
+      setRenderStatus("Synthesizing wood texture with furniture geometry in described scene...");
+    } else {
+      setRenderStatus("Synthesizing final image with texture input...");
+    }
+    
+    // Pass the texture source AND the furniture reference image (if available) to the generation function
+    const image = await generateFinalRender(prompt, textureSource, furnitureReferenceImage);
     
     setFinalImage(image);
     setIsRendering(false);
     setStage("RENDERING");
+  };
+
+  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setCustomImage(e.target?.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleFurnitureImageUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        setFurnitureReferenceImage(e.target?.result as string);
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   // Helper for image fallback
@@ -135,7 +172,7 @@ const App: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2 space-y-6">
               <div className="glass-morphism rounded-2xl p-6 overflow-hidden relative">
-                <div className="absolute top-4 right-4 flex items-center gap-2 bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30">
+                <div className="absolute top-4 right-4 flex items-center gap-2 bg-amber-500/20 px-3 py-1 rounded-full border border-amber-500/30 z-10">
                   <div className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
                   <span className="text-[10px] font-bold text-amber-200 uppercase tracking-tighter">Real-time Capture</span>
                 </div>
@@ -143,7 +180,7 @@ const App: React.FC = () => {
                 <h2 className="serif text-2xl mb-6">Physical Wood Analysis</h2>
                 <div className="aspect-[16/9] bg-black rounded-xl overflow-hidden relative group">
                   <img 
-                    src={currentAngleData.thumbnailUrl} 
+                    src={customImage || currentAngleData.thumbnailUrl} 
                     alt="Wood Preview"
                     onError={handleImageError} 
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
@@ -154,11 +191,22 @@ const App: React.FC = () => {
                     <div className="flex justify-between items-end">
                       <div>
                         <p className="text-amber-400 text-xs font-mono mb-1">LIGHTING ANGLE: {currentAngleData.angle}°</p>
-                        <h3 className="text-xl font-bold text-white">{selectedWood.name}</h3>
+                        <h3 className="text-xl font-bold text-white">
+                          {customImage ? "Custom Sample Upload" : selectedWood.name}
+                        </h3>
                       </div>
-                      <div className="bg-white/10 backdrop-blur-md p-2 rounded-lg border border-white/20">
-                        <Camera className="w-5 h-5 text-white" />
-                      </div>
+                      <label className="bg-white/10 backdrop-blur-md p-2 rounded-lg border border-white/20 cursor-pointer hover:bg-white/20 hover:border-amber-500/50 transition-all group/upload relative pointer-events-auto">
+                        <input 
+                          type="file" 
+                          accept="image/*" 
+                          className="hidden" 
+                          onChange={handleFileUpload}
+                        />
+                        <Camera className="w-5 h-5 text-white group-hover/upload:text-amber-400 transition-colors" />
+                        <span className="absolute -top-8 left-1/2 -translate-x-1/2 bg-black/80 text-white text-[10px] px-2 py-1 rounded opacity-0 group-hover/upload:opacity-100 transition-opacity whitespace-nowrap pointer-events-none">
+                          Upload Custom Image
+                        </span>
+                      </label>
                     </div>
                   </div>
                 </div>
@@ -193,11 +241,11 @@ const App: React.FC = () => {
                   <dl className="space-y-4">
                     <div className="flex justify-between border-b border-white/5 pb-2">
                       <dt className="text-xs text-gray-500">ID</dt>
-                      <dd className="text-xs font-mono">{selectedWood.id}</dd>
+                      <dd className="text-xs font-mono">{customImage ? "CUSTOM" : selectedWood.id}</dd>
                     </div>
                     <div className="flex justify-between border-b border-white/5 pb-2">
                       <dt className="text-xs text-gray-500">Species</dt>
-                      <dd className="text-xs">{selectedWood.type}</dd>
+                      <dd className="text-xs">{customImage ? "Unknown / Uploaded" : selectedWood.type}</dd>
                     </div>
                     {/* Updated indicators to use 5-dimensional data */}
                     <div className="flex justify-between border-b border-white/5 pb-2">
@@ -231,11 +279,11 @@ const App: React.FC = () => {
                      <div key={key} className="space-y-1">
                        <div className="flex justify-between text-[10px] uppercase font-bold tracking-tighter">
                          <span className="text-gray-400">{key}</span>
-                         <span className="text-amber-500">{val.toFixed(2)}</span>
+                         <span className="text-amber-500">{(val as number).toFixed(2)}</span>
                        </div>
                        <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden flex items-center">
                           {/* We center the bar if it was 0, but here we just map -3 to 0 and +3 to 100 for simplicity in progress bar view */}
-                         <div className="h-full bg-amber-500" style={{ width: `${calculateBarPercentage(val)}%` }} />
+                         <div className="h-full bg-amber-500" style={{ width: `${calculateBarPercentage(val as number)}%` }} />
                        </div>
                      </div>
                    ))}
@@ -248,8 +296,11 @@ const App: React.FC = () => {
                   {WOOD_SAMPLES.map(wood => (
                     <button
                       key={wood.id}
-                      onClick={() => setSelectedWood(wood)}
-                      className={`w-full p-3 rounded-xl border flex items-center gap-3 transition-all ${selectedWood.id === wood.id ? 'bg-amber-600/20 border-amber-600/50' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
+                      onClick={() => {
+                        setSelectedWood(wood);
+                        setCustomImage(null);
+                      }}
+                      className={`w-full p-3 rounded-xl border flex items-center gap-3 transition-all ${selectedWood.id === wood.id && !customImage ? 'bg-amber-600/20 border-amber-600/50' : 'bg-white/5 border-white/10 hover:bg-white/10'}`}
                     >
                       <div className="w-10 h-10 rounded-lg overflow-hidden flex-shrink-0">
                         <img 
@@ -260,10 +311,10 @@ const App: React.FC = () => {
                         />
                       </div>
                       <div className="text-left overflow-hidden">
-                        <p className={`text-xs font-bold truncate ${selectedWood.id === wood.id ? 'text-amber-400' : 'text-gray-300'}`}>{wood.name}</p>
+                        <p className={`text-xs font-bold truncate ${selectedWood.id === wood.id && !customImage ? 'text-amber-400' : 'text-gray-300'}`}>{wood.name}</p>
                         <p className="text-[10px] text-gray-500">{wood.type}</p>
                       </div>
-                      {selectedWood.id === wood.id && <CheckCircle2 className="w-4 h-4 text-amber-500 ml-auto flex-shrink-0" />}
+                      {selectedWood.id === wood.id && !customImage && <CheckCircle2 className="w-4 h-4 text-amber-500 ml-auto flex-shrink-0" />}
                     </button>
                   ))}
                 </div>
@@ -311,9 +362,28 @@ const App: React.FC = () => {
                 <textarea
                   value={userInput}
                   onChange={(e) => setUserInput(e.target.value)}
-                  placeholder="Or describe in detail: 'A low-profile Zen coffee table for a sunlit tearoom, needing soft yet rich golden highlights...'"
-                  className="w-full bg-black/40 border border-white/10 rounded-2xl p-6 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none h-32 transition-all"
+                  placeholder="Describe your design intent and BACKGROUND SCENE (e.g. 'A coffee table in a sunlit modern living room...')"
+                  className="w-full bg-black/40 border border-white/10 rounded-2xl p-6 text-sm focus:border-amber-500 focus:ring-1 focus:ring-amber-500 outline-none h-32 transition-all pb-16"
                 />
+                
+                <div className="absolute bottom-4 left-4 flex items-center gap-2">
+                   <label className="p-2 bg-white/10 hover:bg-white/20 rounded-lg cursor-pointer transition-colors border border-white/10 group relative" title="Upload Reference Image">
+                      <input type="file" accept="image/*" className="hidden" onChange={handleFurnitureImageUpload} />
+                      <Upload className="w-5 h-5 text-gray-400 group-hover:text-amber-500 transition-colors" />
+                   </label>
+                   {furnitureReferenceImage && (
+                      <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-amber-500/50 group/image">
+                          <img src={furnitureReferenceImage} className="w-full h-full object-cover" alt="Uploaded Reference" />
+                          <button 
+                             onClick={() => setFurnitureReferenceImage(null)}
+                             className="absolute inset-0 bg-black/60 opacity-0 group-hover/image:opacity-100 flex items-center justify-center transition-opacity"
+                          >
+                             <X className="w-4 h-4 text-white" />
+                          </button>
+                      </div>
+                   )}
+                </div>
+
                 <button
                   disabled={isMatching}
                   onClick={() => performMatching(userInput)}
@@ -378,7 +448,7 @@ const App: React.FC = () => {
                         className="w-full mt-8 bg-gradient-to-r from-amber-600 to-amber-800 hover:from-amber-500 hover:to-amber-700 text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-3 transition-all shadow-xl shadow-amber-900/20"
                       >
                         <Sparkles className="w-5 h-5" />
-                        Start Generative Rendering
+                        {furnitureReferenceImage ? "Synthesize Texture & Shape" : "Start Generative Rendering"}
                       </button>
                     </div>
                   </div>
